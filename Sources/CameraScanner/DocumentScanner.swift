@@ -54,11 +54,14 @@ public struct DocumentScanner: Sendable {
         (filter.bottomLeft, filter.bottomRight) = (pixel(quad.bottomLeft), pixel(quad.bottomRight))
         let flat = filter.outputImage!
 
-        // The filter takes the proportions from the edges in the picture. Stretch to the real ones, never shrinking.
+        // The filter takes the proportions from the edges in the picture. Stretch to the real ones.
         let ratio = quad.aspectRatio(in: size)
         let width = max(length(quad.topLeft, quad.topRight), length(quad.bottomLeft, quad.bottomRight))
         let height = max(length(quad.topLeft, quad.bottomLeft), length(quad.topRight, quad.bottomRight))
-        let target = CGSize(width: max(width, height * ratio).rounded(), height: max(height, width / ratio).rounded())
+        var target = CGSize(width: max(width, height * ratio), height: max(height, width / ratio))
+        // Corners set by hand can describe a sheet seen almost from its edge, which would become gigapixels.
+        let shrink = min(1, (2 * size.width * size.height / (target.width * target.height)).squareRoot())
+        target = CGSize(width: max(1, (target.width * shrink).rounded()), height: max(1, (target.height * shrink).rounded()))
         return Frame(flat).image
             .transformed(by: .init(scaleX: target.width / flat.extent.width, y: target.height / flat.extent.height),
                          highQualityDownsample: true)

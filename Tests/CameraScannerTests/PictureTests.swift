@@ -44,6 +44,13 @@ import Testing
         #expect(abs(Double(page.width) / Double(page.height) / (210.0 / 297) - 1) < 0.03)
     }
 
+    /// Convex, but as seen almost from the edge. Taken literally it is a picture of several gigapixels.
+    @Test func cornersSetByHandCannotFillTheMemory() async throws {
+        let sliver = try #require(Quad(corners: [CGPoint(x: 0.12, y: 0.11), CGPoint(x: 0.48, y: 0.058), CGPoint(x: 0.4837, y: 0.0587), CGPoint(x: 0.99, y: 0.55)]))
+        let page = try await DocumentScanner(recognizer: ScriptedRecognizer()).scan(Frame(Self.photo), outline: sliver).image
+        #expect(Double(page.width * page.height) < 2.01 * Self.size.width * Self.size.height)
+    }
+
     @Test func paperLookRemovesTheShadow() async throws {
         let quiet = ScriptedRecognizer()
         let photo = try await DocumentScanner(recognizer: quiet, look: .photo).scan(Frame(Self.photo), outline: Self.place).image
