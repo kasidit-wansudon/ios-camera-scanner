@@ -40,6 +40,7 @@ iOS 16 or macOS 13, Swift 6. Add the package by its URL and the branch `main` (t
 
 ```swift
 import CameraScanner
+import SwiftUI
 
 struct ReceiptCamera: View {
     @State private var receipt: Receipt?
