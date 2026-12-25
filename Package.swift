@@ -1,19 +1,15 @@
-// swift-tools-version: 5.10
+// swift-tools-version: 6.0
 import PackageDescription
 
-// Swift Package for ios-camera-scanner
 let package = Package(
     name: "CameraScanner",
-    platforms: [.iOS(.v16)],
+    platforms: [.iOS(.v16), .macOS(.v13)],
     products: [
         .library(name: "CameraScanner", targets: ["CameraScanner"]),
     ],
     targets: [
-        .target(name: "CameraScanner",
-                path: "Sources/CameraScanner",
-                linkerSettings: [.linkedFramework("AVFoundation"), .linkedFramework("Vision"), .linkedFramework("VisionKit")]),
-        .testTarget(name: "CameraScannerTests",
-                    dependencies: ["CameraScanner"],
-                    path: "Tests/CameraScannerTests"),
+        .target(name: "CameraScanner"),
+        .executableTarget(name: "scan-file", dependencies: ["CameraScanner"], path: "Examples/ScanFile"),
+        .testTarget(name: "CameraScannerTests", dependencies: ["CameraScanner"]),
     ]
 )
