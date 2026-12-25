@@ -24,7 +24,7 @@ public struct Receipt: Sendable, Equatable {
 
     public init(_ lines: [TextLine], dateOrder: DateOrder) {
         var inSummary = false
-        for row in TextRow.rows(of: lines).map(\.text) {
+        for row in TextRow.rows(of: lines.map(Self.closingUp)).map(\.text) {
             if date == nil { date = Self.date(in: row, dateOrder) }
             guard let (name, amount) = Self.split(row) else {
                 if merchant == nil, items.isEmpty, row.filter(\.isLetter).count >= 3 { merchant = row }
@@ -75,9 +75,16 @@ public struct Receipt: Sendable, Equatable {
 
     private static let filler: Set<String> = ["incl", "included", "incluido", "de", "a", "usd", "mxn", "eur", "gbp"]
 
+    /// "1 250.00" is one number when it stands alone in its line. In "Burger 2 150.00" the 2 is how many were sold.
+    private static func closingUp(_ line: TextLine) -> TextLine {
+        let spaced = /[\s$€£\-]*\d{1,3}(?:\s\d{3})+[.,]\s?\d{2}-?(?:\s?[A-Z€]{1,3})?/.asciiOnlyDigits()
+        guard line.text.wholeMatch(of: spaced) != nil else { return line }
+        return TextLine(line.text.filter { !$0.isWhitespace }, box: line.box, confidence: line.confidence)
+    }
+
     /// "Cafe latte   $ 1,250.00" becomes the name and the amount. Only numbers with two decimals are amounts.
     private static func split(_ row: String) -> (name: String, amount: Decimal)? {
-        let pattern = /^(?<name>.*?)[\s$€£:]*(?<minus>-?)[$€£]?\s?(?<whole>\d{1,3}(?:[.,\s]\d{3})+|\d+)[.,]\s?(?<cents>\d{2})(?<after>-?)(?:\s?[A-Z€]{1,3})?$/.asciiOnlyDigits()
+        let pattern = /^(?<name>.*?)[\s$€£:]*(?<minus>-?)[$€£]?\s?(?<whole>\d{1,3}(?:[.,]\d{3})+|\d+)[.,]\s?(?<cents>\d{2})(?<after>-?)(?:\s?[A-Z€]{1,3})?$/.asciiOnlyDigits()
         guard let match = row.trimmingCharacters(in: .whitespaces).wholeMatch(of: pattern),
               let amount = Decimal(string: match.whole.filter(\.isNumber) + "." + match.cents) else { return nil }
         let negative = !match.minus.isEmpty || !match.after.isEmpty

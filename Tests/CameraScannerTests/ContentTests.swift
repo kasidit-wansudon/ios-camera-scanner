@@ -101,6 +101,13 @@ import Vision
         #expect(read([("Thing", printed)]).items == [.init("Thing", money(value))])
     }
 
+    /// Read together, the 2 and the 150.00 would look like 2 150.00.
+    @Test(arguments: [["Burger", "2", "150.00"], ["Burger 2", "150.00"], ["Burger 2 150.00"], ["Burger", "2", "$ 150.00"]])
+    func aQuantityIsNotPartOfThePrice(columns: [String]) {
+        let lines = columns.enumerated().map { TextLine($1, box: CGRect(x: 0.1 + 0.3 * Double($0), y: 0.1, width: 0.2, height: 0.04)) }
+        #expect(Receipt(lines, dateOrder: .dayFirst).items == [.init("Burger 2", 150)])
+    }
+
     @Test func numbersThatAreNoAmounts() {
         let receipt = read([("Shop", ""), ("Phone", "555-0100"), ("Table 12", ""), ("Guests", "4"), ("Weight", "0.125")])
         #expect(receipt.items.isEmpty)
