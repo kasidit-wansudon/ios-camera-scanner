@@ -15,7 +15,8 @@ public struct Barcode: Sendable, Equatable {
     /// show the person `host` or `network` and let them decide.
     public enum Content: Sendable, Equatable {
         /// An http or https address. `host` is where it really leads: `https://my-bank.com@evil.example` leads to
-        /// `evil.example`, and letters from other alphabets that imitate Latin ones show up as `xn--…`.
+        /// `evil.example`, and letters from other alphabets that imitate Latin ones show up as `xn--…`. An address
+        /// that hides such letters, or a slash, behind `%` is `text`.
         case link(URL, host: String)
         case wifi(network: String, password: String?, hidden: Bool)
         /// An article number with a correct check digit, written with 14 digits.
@@ -38,7 +39,8 @@ public struct Barcode: Sendable, Equatable {
         let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.contains(where: \.isWhitespace), let url = URL(string: trimmed),
               ["http", "https"].contains(url.scheme?.lowercased()),
-              let host = url.host(percentEncoded: false), !host.isEmpty else { return nil }
+              let host = url.host(percentEncoded: false), !host.isEmpty,
+              host.allSatisfy({ $0.isASCII && ($0.isLetter || $0.isNumber || "-._:".contains($0)) }) else { return nil }
         return .link(url, host: host)
     }
 
@@ -47,7 +49,7 @@ public struct Barcode: Sendable, Equatable {
         guard text.uppercased().hasPrefix("WIFI:") else { return nil }
         var fields: [String: String] = [:]
         var key = "", value = "", readsKey = true, escaped = false
-        for character in text.dropFirst(5) {
+        for character in text.dropFirst(5) + ";" {   // some writers leave out the last one
             if escaped {
                 value.append(character)
                 escaped = false

@@ -77,7 +77,7 @@ public struct Receipt: Sendable, Equatable {
 
     /// "Cafe latte   $ 1,250.00" becomes the name and the amount. Only numbers with two decimals are amounts.
     private static func split(_ row: String) -> (name: String, amount: Decimal)? {
-        let pattern = /^(?<name>.*?)[\s$€£:]*(?<minus>-?)[$€£]?\s?(?<whole>\d{1,3}(?:[.,\s]\d{3})+|\d+)[.,]\s?(?<cents>\d{2})(?<after>-?)(?:\s?[A-Z€]{1,3})?$/
+        let pattern = /^(?<name>.*?)[\s$€£:]*(?<minus>-?)[$€£]?\s?(?<whole>\d{1,3}(?:[.,\s]\d{3})+|\d+)[.,]\s?(?<cents>\d{2})(?<after>-?)(?:\s?[A-Z€]{1,3})?$/.asciiOnlyDigits()
         guard let match = row.trimmingCharacters(in: .whitespaces).wholeMatch(of: pattern),
               let amount = Decimal(string: match.whole.filter(\.isNumber) + "." + match.cents) else { return nil }
         let negative = !match.minus.isEmpty || !match.after.isEmpty
@@ -85,10 +85,10 @@ public struct Receipt: Sendable, Equatable {
     }
 
     private static func date(in row: String, _ order: DateOrder) -> DateComponents? {
-        if let match = row.firstMatch(of: /\b(20\d\d)[-\/.](\d{1,2})[-\/.](\d{1,2})\b/) {
+        if let match = row.firstMatch(of: /\b(20\d\d)[-\/.](\d{1,2})[-\/.](\d{1,2})\b/.asciiOnlyDigits()) {
             return valid(year: Int(match.1)!, month: Int(match.2)!, day: Int(match.3)!)
         }
-        guard let match = row.firstMatch(of: /\b(\d{1,2})[-\/.](\d{1,2})[-\/.](20\d\d|\d\d)\b/) else { return nil }
+        guard let match = row.firstMatch(of: /\b(\d{1,2})[-\/.](\d{1,2})[-\/.](20\d\d|\d\d)\b/.asciiOnlyDigits()) else { return nil }
         let (first, second, year) = (Int(match.1)!, Int(match.2)!, Int(match.3)! % 100 + 2000)
         let dayFirst = first > 12 || (order == .dayFirst && second <= 12)
         return dayFirst ? valid(year: year, month: second, day: first) : valid(year: year, month: first, day: second)

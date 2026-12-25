@@ -13,6 +13,13 @@ import Vision
         #expect(host("https://my-bank.com@evil.example/login") == "evil.example")
         #expect(host("https://my-bank.com%2F@evil.example") == "evil.example")
         #expect(host("https://\u{0430}pple.com") == "xn--pple-43d.com")   // the first letter is Cyrillic
+        #expect(host("https://[::1]/") == "::1")
+    }
+
+    /// Written in full these read `аpple.com` with a Cyrillic letter, `my-bank.com/.evil.example`, and a change of direction.
+    @Test(arguments: ["https://%D0%B0pple.com", "https://my-bank.com%2F.evil.example", "https://my-bank.com%E2%80%AE.evil.example"])
+    func aHostInDisguiseIsNoLink(text: String) {
+        #expect(content(text) == .text(text))
     }
 
     @Test(arguments: ["javascript:alert(1)", "file:///etc/passwd", "tel:+15550100", "myapp://pay?to=x", "https://", "see https://example.com", "example.com"])
@@ -24,8 +31,9 @@ import Vision
         #expect(content("WIFI:T:WPA;S:Cafe;P:latte;;") == .wifi(network: "Cafe", password: "latte", hidden: false))
         #expect(content(#"WIFI:S:a\;b\:c;H:true;T:WPA;P:p\\w\"\,x;;"#) == .wifi(network: "a;b:c", password: #"p\w",x"#, hidden: true))
         #expect(content("WIFI:P:12:34;S:Cafe;;") == .wifi(network: "Cafe", password: "12:34", hidden: false))
-        #expect(content("WIFI:T:nopass;S:Free;P:;;") == .wifi(network: "Free", password: nil, hidden: false))
+        #expect(content("WIFI:T:nopass;S:Free;P:ignored;;") == .wifi(network: "Free", password: nil, hidden: false))
         #expect(content("WIFI:T:WPA;S:Free;P:;;") == .wifi(network: "Free", password: nil, hidden: false))
+        #expect(content("WIFI:T:WPA;S:Cafe;P:latte") == .wifi(network: "Cafe", password: "latte", hidden: false))   // no end
         #expect(content("WIFI:T:WPA;P:x;;") == .text("WIFI:T:WPA;P:x;;"))
     }
 
@@ -43,13 +51,14 @@ import Vision
 }
 
 @Suite struct ReceiptTests {
-    /// Each row as Vision gives it: one line on the left, one on the right, slightly out of level, in no order.
+    /// Each row as Vision gives it: one line on the left, one on the right, slightly out of level, in no order,
+    /// and set as close as receipts are.
     func read(_ rows: [(String, String)], order: Receipt.DateOrder = .dayFirst) -> Receipt {
         var lines: [TextLine] = []
         for (index, row) in rows.enumerated() {
             let y = 0.05 + Double(index) * 0.04
-            lines.append(TextLine(row.0, box: CGRect(x: 0.1, y: y, width: 0.4, height: 0.03)))
-            if !row.1.isEmpty { lines.append(TextLine(row.1, box: CGRect(x: 0.7, y: y + 0.008, width: 0.2, height: 0.025))) }
+            lines.append(TextLine(row.0, box: CGRect(x: 0.1, y: y, width: 0.4, height: 0.038)))
+            if !row.1.isEmpty { lines.append(TextLine(row.1, box: CGRect(x: 0.7, y: y + 0.008, width: 0.2, height: 0.036))) }
         }
         return Receipt(lines.sorted { $0.text < $1.text }, dateOrder: order)
     }
@@ -108,6 +117,12 @@ import Vision
         #expect(date("24.12.2026", .monthFirst) == [2026, 12, 24])
         #expect(date("2026-02-28 18:04", .dayFirst) == [2026, 2, 28])
         #expect(date("31/02/2026", .dayFirst) == [nil, nil, nil])
-        #expect(date("10.20.30.40", .dayFirst) != [2026, 1, 1])
+        #expect(date("10.20.30.40", .dayFirst) == [nil, nil, nil])
+    }
+
+    /// Vision reads them when it is told to read Thai or Arabic. They are not understood, but nothing breaks.
+    @Test func digitsOfOtherScripts() {
+        let receipt = read([("วันที่ ๒๔/๑๒/2026", ""), ("ชาเย็น", "๑๒.๕๐"), ("٢٠٢٦-١٢-٢٤", ""), ("2026-๑๒-๒๔", "")])
+        #expect(receipt.date == nil && receipt.items.isEmpty)
     }
 }
