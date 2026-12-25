@@ -119,6 +119,36 @@ private func page(_ lines: [TextLine] = [TextLine("Crème brûlée 100%", box: C
         #expect(try files() == before.union(["notes.txt"]))
     }
 
+    /// Two screens of an app can each have a history of the same folder. Opening one must not disturb the other.
+    @Test func openingAgainDoesNotSweepAwayAScanThatIsBeingSaved() async throws {
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let history = try ScanHistory(folder: folder), small = ScannedPage(image: Pictures.sheet([], width: 60, height: 90))
+        let other = Task.detached { [folder] in
+            while !Task.isCancelled { _ = try ScanHistory(folder: folder) }
+        }
+        for _ in 0..<300 { try await history.add(small) }
+        other.cancel()
+        try await other.value
+        let entries = try await history.entries(limit: 1000)
+        #expect(entries.count == 300)
+        #expect(entries.allSatisfy { FileManager.default.fileExists(atPath: $0.picture!.path) })
+    }
+
+    @Test func aScanThatCannotBeSavedLeavesNothingBehind() async throws {
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let history = try ScanHistory(folder: folder)
+        try await history.add(page())
+        var db: OpaquePointer?
+        sqlite3_open(folder.appendingPathComponent("scans.sqlite").path, &db)
+        defer { sqlite3_close(db) }
+        #expect(sqlite3_exec(db, "ALTER TABLE scans RENAME TO away", nil, nil, nil) == SQLITE_OK)
+        await #expect(throws: ScanError.self) { try await history.add(page()) }
+        #expect(try files().count == 1)
+        #expect(sqlite3_exec(db, "ALTER TABLE away RENAME TO scans", nil, nil, nil) == SQLITE_OK)   // nobody holds the lock
+        try await history.add(page())
+        #expect(try await history.entries().count == 2)
+    }
+
     @Test func aBrokenFileIsAnErrorAndStaysWhereItIs() throws {
         defer { try? FileManager.default.removeItem(at: folder) }
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)

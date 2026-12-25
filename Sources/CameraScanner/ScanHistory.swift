@@ -46,13 +46,8 @@ public actor ScanHistory {
     @discardableResult
     public func add(_ page: ScannedPage, at date: Date = Date()) throws -> Int64 {
         let confidence = page.lines.isEmpty ? nil : page.lines.map { Double($0.confidence) }.reduce(0, +) / Double(page.lines.count)
-        let name = try store(page.data(quality: 0.9), "jpeg")
-        do {
-            return try insert(.document, page.text, name, JSONEncoder().encode(page.lines), confidence, date)
-        } catch {
-            try? FileManager.default.removeItem(at: folder.appendingPathComponent(name))
-            throw error
-        }
+        let lines = try JSONEncoder().encode(page.lines)
+        return try store(page.data(quality: 0.9), "jpeg") { try insert(.document, page.text, $0, lines, confidence, date) }
     }
 
     @discardableResult
@@ -92,15 +87,11 @@ public actor ScanHistory {
         case .jpeg: try page.data(as: .jpeg)
         case .png: try page.data(as: .png)
         }
-        let name = try store(data, format.rawValue)
-        do {
+        return try store(data, format.rawValue) { name in
             try db.run("INSERT INTO scan_exports (scan_id, format, file_path, created_at) VALUES (?, ?, ?, ?)",
                        id, format.rawValue, name, Date().timeIntervalSince1970)
-        } catch {
-            try? FileManager.default.removeItem(at: folder.appendingPathComponent(name))
-            throw error
+            return folder.appendingPathComponent(name)
         }
-        return folder.appendingPathComponent(name)
     }
 
     /// Removes a scan with its picture and its exports.
@@ -122,23 +113,34 @@ public actor ScanHistory {
         return db.lastID
     }
 
-    private func store(_ data: Data, _ type: String) throws -> String {
-        let name = "\(UUID().uuidString).\(type)"
-        #if os(iOS)
-        try data.write(to: folder.appendingPathComponent(name), options: [.atomic, .completeFileProtection])
-        #else
-        try data.write(to: folder.appendingPathComponent(name), options: .atomic)
-        #endif
-        return name
+    /// Writes the file and lets `remember` make its row, both while the database is locked: another `ScanHistory` that
+    /// opens the same folder at this moment must not take the file for a leftover.
+    private func store<T>(_ data: Data, _ type: String, remember: (String) throws -> T) throws -> T {
+        let name = "\(UUID().uuidString).\(type)", file = folder.appendingPathComponent(name)
+        do {
+            return try db.locked {
+                #if os(iOS)
+                try data.write(to: file, options: [.atomic, .completeFileProtection])
+                #else
+                try data.write(to: file, options: .atomic)
+                #endif
+                return try remember(name)
+            }
+        } catch {
+            try? FileManager.default.removeItem(at: file)
+            throw error
+        }
     }
 
     /// The file is written before its row and removed after it, so an app that is killed in between leaves a file
     /// that nothing points to. Such files go at the next start.
     private static func sweep(_ folder: URL, _ db: Database) throws {
-        let known = Set(try db.run("SELECT image_path FROM scans UNION SELECT file_path FROM scan_exports").compactMap { $0[0] as? String })
-        for name in try FileManager.default.contentsOfDirectory(atPath: folder.path)
-        where ExportFormat.allCases.contains(where: { name.hasSuffix(".\($0.rawValue)") }) && !known.contains(name) {
-            try FileManager.default.removeItem(at: folder.appendingPathComponent(name))
+        try db.locked {
+            let known = Set(try db.run("SELECT image_path FROM scans UNION SELECT file_path FROM scan_exports").compactMap { $0[0] as? String })
+            for name in try FileManager.default.contentsOfDirectory(atPath: folder.path)
+            where ExportFormat.allCases.contains(where: { name.hasSuffix(".\($0.rawValue)") }) && !known.contains(name) {
+                try? FileManager.default.removeItem(at: folder.appendingPathComponent(name))   // or at the start after this one
+            }
         }
     }
 }
@@ -156,6 +158,19 @@ private final class Database: @unchecked Sendable {   // used by the actor only
 
     var lastID: Int64 { sqlite3_last_insert_rowid(handle) }
     private var problem: ScanError { .database(String(cString: sqlite3_errmsg(handle))) }
+
+    /// Nobody else can write until `work` is done. When it fails, nothing of it stays in the database.
+    func locked<T>(_ work: () throws -> T) throws -> T {
+        try run("BEGIN IMMEDIATE")
+        do {
+            let result = try work()
+            try run("COMMIT")
+            return result
+        } catch {
+            _ = try? run("ROLLBACK")
+            throw error
+        }
+    }
 
     @discardableResult
     func run(_ sql: String, _ values: Any?...) throws -> [[Any?]] {
