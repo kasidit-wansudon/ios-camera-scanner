@@ -61,6 +61,15 @@ import Testing
         #expect(Pictures.brightness(paper, 0.95, 0.97) > 0.97)
     }
 
+    @Test func readsTheLanguagesItIsGiven() async throws {
+        let sheet = Frame(Pictures.sheet([("ข้าวผัดกุ้ง", "")], width: 600, height: 300))
+        func readsThai(_ recognizer: VisionRecognizer) async throws -> Bool {
+            try await recognizer.text(in: sheet).contains { $0.text.contains("ข้าว") }
+        }
+        #expect(try await readsThai(VisionRecognizer(languages: ["th-TH"])))
+        #expect(try await !readsThai(VisionRecognizer()))
+    }
+
     @Test func readsAQRCodeInAPhotograph() async throws {
         let code = try #require(try await VisionRecognizer().barcodes(in: Frame(Self.photo)).first)
         #expect(code.content == .link(URL(string: "https://example.com/r/1042")!, host: "example.com"))
