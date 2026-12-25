@@ -96,11 +96,14 @@ public actor ScanHistory {
 
     /// Removes a scan with its picture and its exports.
     public func delete(_ id: Int64) throws {
-        let files = try db.run("""
-            SELECT image_path FROM scans WHERE id = ?1 AND image_path IS NOT NULL
-            UNION ALL SELECT file_path FROM scan_exports WHERE scan_id = ?1
-            """, id)
-        try db.run("DELETE FROM scans WHERE id = ?", id)
+        let files = try db.locked {   // or another `ScanHistory` could add an export between the two
+            let files = try db.run("""
+                SELECT image_path FROM scans WHERE id = ?1 AND image_path IS NOT NULL
+                UNION ALL SELECT file_path FROM scan_exports WHERE scan_id = ?1
+                """, id)
+            try db.run("DELETE FROM scans WHERE id = ?", id)
+            return files
+        }
         for case let name as String in files.map({ $0[0] }) {
             try? FileManager.default.removeItem(at: folder.appendingPathComponent(name))
         }

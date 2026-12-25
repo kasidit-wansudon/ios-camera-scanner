@@ -134,6 +134,21 @@ private func page(_ lines: [TextLine] = [TextLine("Crème brûlée 100%", box: C
         #expect(entries.allSatisfy { FileManager.default.fileExists(atPath: $0.picture!.path) })
     }
 
+    @Test func aScanDeletedWhileItIsExportedElsewhereLeavesNothingBehind() async throws {
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let history = try ScanHistory(folder: folder), other = try ScanHistory(folder: folder)
+        let small = ScannedPage(image: Pictures.sheet([], width: 60, height: 90))
+        for round in 0..<150 {
+            let id = try await history.add(small)
+            // Ends with nil or, when the scan goes in the middle of it, with an error.
+            let export = Task.detached { while try await other.export(id, as: .png) != nil {} }
+            try await Task.sleep(for: .microseconds(round * 20))
+            try await history.delete(id)
+            _ = await export.result
+        }
+        #expect(try files().isEmpty)
+    }
+
     @Test func aScanThatCannotBeSavedLeavesNothingBehind() async throws {
         defer { try? FileManager.default.removeItem(at: folder) }
         let history = try ScanHistory(folder: folder)
