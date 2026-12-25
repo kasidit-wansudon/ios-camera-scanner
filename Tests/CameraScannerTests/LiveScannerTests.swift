@@ -46,10 +46,24 @@ import Testing
     @Test func forgetsOldCodes() {
         var filter = CodeFilter(rule: CodeRule())
         for i in 0..<1000 { _ = filter.pass([Barcode("\(i)", symbology: .qr)], at: Double(i)) }
-        #expect(filter.seen.count <= 3)
+        #expect(filter.seen.count <= 4)
+    }
+
+    /// Reading a page takes seconds on an old phone, and no frame is looked at meanwhile.
+    @Test func timeWithoutFramesIsNoReasonToReportAnythingAgain() async throws {
+        let still = ScriptedRecognizer(outline: { _ in rect(0.2, 0.1, 0.5, 0.7) }, barcodes: { _ in [Barcode("A", symbology: .qr)] })
+        let scanner = LiveScanner([.codes, .documents], recognizer: still)
+        let pauses = (0..<5).flatMap { round in times(0..<9).map { $0 + Double(round) * 4 } }
+        #expect(try await pages(scanner, pauses).count == 1)
+        #expect(try await codes(scanner, pauses) == ["A"])
     }
 
     // MARK: Pages
+
+    @Test func worksOnAPhoneThatManagesTwoFramesASecond() async throws {
+        let slow = ScriptedRecognizer(outline: { _ in rect(0.2, 0.1, 0.5, 0.7) })
+        #expect(try await pages(LiveScanner([.documents], recognizer: slow), (0..<10).map { Double($0) / 2 }).count == 1)
+    }
 
     @Test func takesOnePageWhenThePaperRests() async throws {
         let recognizer = ScriptedRecognizer(outline: { $0 < 1 ? rect(0.1 + $0 / 4, 0.1, 0.5, 0.7) : rect(0.4, 0.1, 0.5, 0.7) })

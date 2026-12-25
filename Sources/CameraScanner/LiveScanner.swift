@@ -12,6 +12,8 @@ public enum ScanEvent: Sendable {
 /// Turns a stream of camera frames into scans.
 ///
 /// It decides by the time written on the frames, never by the clock, so the same frames always give the same result.
+/// Reading a page can take longer than any of the times below. What nobody looked at in the meantime counts neither as
+/// seen nor as gone: only a frame without the code or the paper starts the time after which it is gone.
 public struct LiveScanner: Sendable {
     public enum Target: Sendable { case codes, documents }
 
@@ -87,20 +89,22 @@ public struct CodeRule: Sendable {
 struct CodeFilter {
     struct Key: Hashable { let text, symbology: String }
     let rule: CodeRule
-    private(set) var seen: [Key: (count: Int, last: TimeInterval)] = [:]
+    private(set) var seen: [Key: (count: Int, missingSince: TimeInterval?)] = [:]
 
     init(rule: CodeRule) { self.rule = rule }
 
     mutating func pass(_ codes: [Barcode], at time: TimeInterval) -> [Barcode] {
-        seen = seen.filter { time - $0.value.last <= rule.forgetAfter }
         var inThisFrame: Set<Key> = []   // the same label can be on ten boxes
-        return codes.filter { code in
+        seen = seen.filter { time - ($0.value.missingSince ?? time) <= rule.forgetAfter }
+        let new = codes.filter { code in
             let key = Key(text: code.text, symbology: code.symbology.rawValue)
             guard inThisFrame.insert(key).inserted else { return false }
             let count = (seen[key]?.count ?? 0) + 1
-            seen[key] = (count, time)
+            seen[key] = (count, nil)
             return count == max(1, rule.sightings)
         }
+        for (key, value) in seen where value.missingSince == nil && !inThisFrame.contains(key) { seen[key]!.missingSince = time }
+        return new
     }
 }
 
@@ -121,15 +125,18 @@ struct SteadyFilter {
     let rule: SteadyRule
     /// Movement is measured from the first outline, not from the one before: otherwise a slow drift looks still.
     private var anchor: (outline: Quad, since: TimeInterval)?
-    private var lastSeen = -TimeInterval.infinity
+    private var missingSince: TimeInterval?
     private var taken = false   // one page per rest; moving or removing the paper starts over
 
     init(rule: SteadyRule) { self.rule = rule }
 
     mutating func pass(_ outline: Quad?, at time: TimeInterval) -> Quad? {
-        if time - lastSeen > rule.gap { (anchor, taken) = (nil, false) }
-        guard let outline else { return nil }
-        lastSeen = time
+        if let missingSince, time - missingSince > rule.gap { (anchor, taken) = (nil, false) }
+        guard let outline else {
+            missingSince = missingSince ?? time
+            return nil
+        }
+        missingSince = nil
         guard outline.area >= rule.minimumArea else {
             (anchor, taken) = (nil, false)
             return nil
